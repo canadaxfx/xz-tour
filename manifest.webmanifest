@@ -4,8 +4,13 @@
   "description": "肖战「出口·我们」巡回演唱会现场视频，按歌单顺序观看。",
   "start_url": "./",
   "scope": "./",
-  "display": "browser",
+  "display": "standalone",
   "lang": "zh-CN",
   "background_color": "#0B0708",
-  "theme_color": "#0B0708"
+  "theme_color": "#0B0708",
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }
