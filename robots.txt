@@ -54,12 +54,6 @@ Disallow: /
 User-agent: omgilibot
 Disallow: /
 
-# Bytespider (ByteDance) crawls for both Toutiao/Douyin search and
-# Doubao AI training, and can't be split. Kept blocked for now -
-# remove these two lines to let ByteDance search find the sites.
-User-agent: Bytespider
-Disallow: /
-
 # ---------- AI search / live answer agents: allowed ----------
 # These fetch a page when a person asks a question, and link to it.
 
@@ -88,6 +82,12 @@ User-agent: YouBot
 Allow: /
 
 User-agent: MistralAI-User
+Allow: /
+
+# Bytespider (ByteDance) serves both Toutiao/Douyin search and Doubao
+# AI training and can't be split. Allowed since 2026-12-13 so these
+# sites can be found in ByteDance search.
+User-agent: Bytespider
 Allow: /
 
 # ---------- Everyone else (Google, Bing, Baidu ...): allowed ----------
