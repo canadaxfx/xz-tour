@@ -302,6 +302,8 @@
   .favs li.fcard:hover { background: #2A171B; }
   .favs li.fcard.cur { background: rgba(216, 16, 42, .16); border-color: rgba(216, 16, 42, .45); border-left-color: var(--red); }
   .favs li.fcard.dragging { opacity: .55; }
+  .favs li.fcard.drop-before { box-shadow: inset 0 2px 0 var(--red); }
+  .favs li.fcard.drop-after { box-shadow: inset 0 -2px 0 var(--red); }
   .favs .drag { flex: none; align-self: stretch; touch-action: none; user-select: none; font: inherit; font-size: 16px; color: var(--dim); cursor: grab; background: none; border: 0; padding: 0 9px; border-radius: 7px; }
   .favs .drag:hover, .favs .drag:focus-visible { color: var(--text); background: var(--hover); outline: none; }
   .favs .drag:active { cursor: grabbing; }
@@ -988,31 +990,34 @@
           renderFavs();
           ol.querySelector(`[data-fav-key="${CSS.escape(`${f.s}|${f.v}`)}"] .drag`)?.focus();
         };
-        const finishDrag = e => {
+        const updateDropTarget = e => {
           if (!favDrag || favDrag.pointerId !== e.pointerId) return;
-          favDrag.row.classList.remove("dragging"); favDrag = null;
+          const rows = [...ol.querySelectorAll(".fcard")].filter(row => row !== favDrag.row);
+          const targetIndex = rows.findIndex(row => e.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2);
+          favDrag.to = targetIndex < 0 ? rows.length : targetIndex;
+          ol.querySelectorAll(".fcard").forEach(row => row.classList.remove("drop-before", "drop-after"));
+          if (rows[favDrag.to]) rows[favDrag.to].classList.add("drop-before");
+          else if (rows.length) rows[rows.length - 1].classList.add("drop-after");
+        };
+        const finishDrag = (e, commit = true) => {
+          if (!favDrag || favDrag.pointerId !== e.pointerId) return;
+          updateDropTarget(e);
+          const move = favDrag, rows = ol.querySelectorAll(".fcard");
+          move.row.classList.remove("dragging");
+          rows.forEach(row => row.classList.remove("drop-before", "drop-after"));
+          favDrag = null;
+          if (commit && move.to >= 0) reorderFav(move.f, move.to);
           saveFavs(); renderFavs(); paintFavBtn();
         };
         drag.onpointerdown = e => {
           if (e.pointerType === "mouse" && e.button !== 0) return;
           e.preventDefault();
-          const row = drag.closest(".fcard"); favDrag = { pointerId: e.pointerId, row }; row.classList.add("dragging");
+          const row = drag.closest(".fcard"); favDrag = { pointerId: e.pointerId, row, f, to: -1 }; row.classList.add("dragging");
           try { drag.setPointerCapture(e.pointerId); } catch (_) {}
         };
-        drag.onpointermove = e => {
-          if (!favDrag || favDrag.pointerId !== e.pointerId) return;
-          const row = favDrag.row, hit = document.elementFromPoint(e.clientX, e.clientY)?.closest(".favs li.fcard");
-          if (!hit || hit === row) return;
-          const target = favs.find(x => `${x.s}|${x.v}` === hit.dataset.favKey);
-          if (!target) return;
-          const visible = favs.filter(x => locate(x) !== false);
-          const from = visible.findIndex(x => x.s === f.s && x.v === f.v), targetAt = visible.findIndex(x => x.s === target.s && x.v === target.v);
-          let to = targetAt + (e.clientY >= hit.getBoundingClientRect().top + hit.offsetHeight / 2 ? 1 : 0);
-          if (from < to) to--;
-          if (from < 0 || to === from || !reorderFav(f, to)) return;
-          ol.insertBefore(row, e.clientY < hit.getBoundingClientRect().top + hit.offsetHeight / 2 ? hit : hit.nextSibling);
-        };
-        drag.onpointerup = finishDrag; drag.onpointercancel = finishDrag;
+        drag.onpointermove = updateDropTarget;
+        drag.onpointerup = e => finishDrag(e, true);
+        drag.onpointercancel = e => finishDrag(e, false);
         li.append(drag, b, rm);
       }
       ol.append(li);
