@@ -939,8 +939,6 @@
     b.setAttribute("aria-pressed", favView);
     b.textContent = favView ? "← 返回歌单" : `♥ 我的收藏 ${n}`;
     b.title = favView ? "回到歌单 · Back to the setlist" : "我收藏的机位（所有站）· My favourites";
-    $("favBack").hidden = !favView;
-    $("now").querySelector(".caret").hidden = favView;
   }
   function reorderFav(f, to) {
     const visible = favs.filter(x => locate(x) !== false);
@@ -1122,6 +1120,7 @@
     $("songs").hidden = on; $("favs").hidden = !on;
     if (on) renderFavs();
     syncNarrow();
+    syncPlayerNav();
     paintFavBtn();
   }
   $("favBtn").onclick = e => { e.stopPropagation(); setFavView(!favView); };
@@ -1542,12 +1541,18 @@
 
   const narrow = matchMedia("(max-width: 919px)");
   const listEl = () => document.querySelector(".setlist");
+  function syncPlayerNav() {
+    const showBack = favView || (narrow.matches && listEl().classList.contains("open"));
+    $("favBack").hidden = !showBack;
+    $("now").querySelector(".caret").hidden = showBack;
+  }
   function openList() {
     const list = listEl(), r = $("now").getBoundingClientRect(), top = Math.max(8, r.bottom + 6);
     list.style.top = top + "px";
     list.style.maxHeight = Math.max(200, innerHeight - top - 12) + "px";
     list.classList.add("open");
     $("now").setAttribute("aria-expanded", "true");
+    syncPlayerNav(); syncNarrow();
     revealCurrent();
   }
   function closeList() {
@@ -1556,15 +1561,18 @@
     list.classList.remove("open");
     list.style.top = list.style.maxHeight = "";
     $("now").setAttribute("aria-expanded", "false");
+    syncPlayerNav();
+    if (narrow.matches) syncNarrow();
   }
   function syncNarrow() {
-    const now = $("now");
+    const now = $("now"), showBack = favView || (narrow.matches && listEl().classList.contains("open"));
     if (narrow.matches) {
-      if (favView) { now.removeAttribute("role"); now.removeAttribute("tabindex"); }
+      if (showBack) { now.removeAttribute("role"); now.removeAttribute("tabindex"); }
       else { now.setAttribute("role", "button"); now.tabIndex = 0; }
       now.setAttribute("aria-expanded", String(listEl().classList.contains("open")));
     }
     else { closeList(); now.removeAttribute("role"); now.removeAttribute("tabindex"); now.removeAttribute("aria-expanded"); }
+    syncPlayerNav();
   }
   narrow.addEventListener("change", syncNarrow);
   syncNarrow();
