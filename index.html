@@ -296,7 +296,7 @@
      playing one gets a light red tint + solid red bar + "▶ 播放中" — not the setlist's full red fill (too loud in this short list) */
   .favs { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 4px; }
   .favs[hidden] { display: none; }   /* display: flex would otherwise override the hidden attribute */
-  .favs li.reorder-hint { padding: 2px 8px 4px; color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+  .favs li.reorder-hint { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 8px 4px; color: var(--dim); font-size: 11.5px; line-height: 1.45; }
   .favs li.fcard { display: flex; align-items: center; border-radius: 8px; background: #1F1215; border: 1px solid var(--line);
     border-left: 3px solid rgba(216, 16, 42, .45); transition: background .15s; }
   .favs li.fcard:hover { background: #2A171B; }
@@ -945,6 +945,49 @@
     saveFavs();
     return true;
   }
+  async function sortFavsBySetlist() {
+    await ensureAllShows();
+    const stops = tour.shows.filter(s => s.file).map(meta => ({ meta, data: meta.id === show.id ? show : allShows[meta.id] })).filter(x => x.data);
+    if (!stops.length) return;
+    const order = stops[0].data.songs.map(song => song.title);
+    for (const { data } of stops.slice(1)) {
+      data.songs.forEach((song, i) => {
+        if (order.includes(song.title)) return;
+        let nextTitle = "";
+        for (let j = i + 1; j < data.songs.length; j++) {
+          if (order.includes(data.songs[j].title)) { nextTitle = data.songs[j].title; break; }
+        }
+        order.splice(nextTitle ? order.indexOf(nextTitle) : order.length, 0, song.title);
+      });
+    }
+    const ranks = new Map();
+    order.forEach((title, i) => { if (!ranks.has(title)) ranks.set(title, []); ranks.get(title).push(i); });
+    const stopRank = new Map(stops.map(({ meta }, i) => [meta.id, i]));
+    const songRank = at => {
+      if (!at) return Number.MAX_SAFE_INTEGER;
+      const positions = ranks.get(at.sh.songs[at.i].title) || [];
+      if (positions.length === 1) return positions[0];
+      for (let i = at.i + 1; i < at.sh.songs.length; i++) {
+        const next = ranks.get(at.sh.songs[i].title);
+        if (next && next.length === 1) return next[0] - 0.5;
+      }
+      for (let i = at.i - 1; i >= 0; i--) {
+        const prev = ranks.get(at.sh.songs[i].title);
+        if (prev && prev.length === 1) return prev[0] + 0.5;
+      }
+      return positions[0] ?? Number.MAX_SAFE_INTEGER;
+    };
+    favs = favs.map((f, i) => { const at = locate(f); return { f, i, at, rank: songRank(at) }; }).sort((a, b) => {
+      const bySong = a.rank - b.rank;
+      if (bySong) return bySong;
+      const byStop = (stopRank.get(a.f.s) ?? Number.MAX_SAFE_INTEGER) - (stopRank.get(b.f.s) ?? Number.MAX_SAFE_INTEGER);
+      if (byStop) return byStop;
+      return (a.at?.i ?? Number.MAX_SAFE_INTEGER) - (b.at?.i ?? Number.MAX_SAFE_INTEGER) || a.i - b.i;
+    }).map(x => x.f);
+    saveFavs();
+    if (favView) renderFavs();
+    paintFavBtn();
+  }
   function renderFavs() {
     const ol = $("favs"); ol.replaceChildren();
     const city = id => (tour.shows.find(s => s.id === id) || {}).city || id;
@@ -959,8 +1002,12 @@
       ol.append(head);
     }
     if (!favPreview) {
-      const hint = el("li", "reorder-hint", "拖动每张卡片左侧的 ⠿ 图标来排序 · Drag the left grip to reorder");
-      ol.append(hint);
+      const hint = el("li", "reorder-hint");
+      hint.append(el("span", null, "拖动每张卡片左侧的 ⠿ 图标来排序 · Drag the left grip to reorder"));
+      const sort = el("button", "pill", "Sort by setlist"); sort.type = "button";
+      sort.title = "按原曲序排序，再按场次排序；独有项目放在下一首共同曲目前 · Sort by setlist, then stop";
+      sort.onclick = sortFavsBySetlist;
+      hint.append(sort); ol.append(hint);
     }
     src.forEach((f, k) => {
       const at = locate(f);
