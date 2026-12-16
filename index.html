@@ -296,10 +296,15 @@
      playing one gets a light red tint + solid red bar + "▶ 播放中" — not the setlist's full red fill (too loud in this short list) */
   .favs { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 4px; }
   .favs[hidden] { display: none; }   /* display: flex would otherwise override the hidden attribute */
+  .favs li.reorder-hint { padding: 2px 8px 4px; color: var(--dim); font-size: 11.5px; line-height: 1.45; }
   .favs li.fcard { display: flex; align-items: center; border-radius: 8px; background: #1F1215; border: 1px solid var(--line);
     border-left: 3px solid rgba(216, 16, 42, .45); transition: background .15s; }
   .favs li.fcard:hover { background: #2A171B; }
   .favs li.fcard.cur { background: rgba(216, 16, 42, .16); border-color: rgba(216, 16, 42, .45); border-left-color: var(--red); }
+  .favs li.fcard.dragging { opacity: .55; }
+  .favs .drag { flex: none; align-self: stretch; touch-action: none; user-select: none; font: inherit; font-size: 16px; color: var(--dim); cursor: grab; background: none; border: 0; padding: 0 9px; border-radius: 7px; }
+  .favs .drag:hover, .favs .drag:focus-visible { color: var(--text); background: var(--hover); outline: none; }
+  .favs .drag:active { cursor: grabbing; }
   .favs .go { flex: 1; min-width: 0; text-align: left; font: inherit; color: var(--text); background: none; border: 0; cursor: pointer;
     padding: 9px 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 2px; }
   .favs .go b { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -860,11 +865,17 @@
   // Kept in this browser only (localStorage "xzTour.favs"; nothing leaves the device). Each one is {s: stop id, t: song
   // title, v: video main id, who, note, at}; it's found again by its video id (titles like "Talking" repeat in a stop), so
   // renumbering or adding clips never mixes them up. A favourite whose video was hidden/removed drops out of the list.
-  const FAV_KEY = "xzTour.favs";
-  let favs = [], favView = false;
+  const FAV_KEY = "xzTour.favs", FAV_ORDER_KEY = "xzTour.favOrderV2";
+  let favs = [], favView = false, favDrag = null;
   const allShows = {};                                  // stop id → its show file, filled by renderTotal() (raw, hidden included)
-  try { favs = (JSON.parse(localStorage.getItem(FAV_KEY) || "[]") || []).filter(f => f && f.s && f.v); } catch (e) { favs = []; }
-  const saveFavs = () => { try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {} };
+  try {
+    favs = (JSON.parse(localStorage.getItem(FAV_KEY) || "[]") || []).filter(f => f && f.s && f.v);
+    if (localStorage.getItem(FAV_ORDER_KEY) !== "1") {
+      favs.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+      localStorage.setItem(FAV_ORDER_KEY, "1");
+    }
+  } catch (e) { favs = []; }
+  const saveFavs = () => { try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); localStorage.setItem(FAV_ORDER_KEY, "1"); } catch (e) {} };
   const favAt = c => c ? favs.findIndex(f => f.s === show.id && f.v === mainId(c)) : -1;
   // Where a favourite is now: {sh, i, j} · null = that stop isn't loaded yet (keep it) · false = gone (hidden / removed)
   function locate(f) {
@@ -883,7 +894,7 @@
     if (!c) return;
     const k = favAt(c);
     if (k >= 0) favs.splice(k, 1);
-    else favs.unshift({ s: show.id, t: song.title, v: mainId(c), who: c.cr || c.by || "", note: c.note || "", at: Date.now() });
+    else favs.push({ s: show.id, t: song.title, v: mainId(c), who: c.cr || c.by || "", note: c.note || "", at: Date.now() });
     saveFavs();
     paintFav(); renderVersions(song, c); paintFavBtn();
     if (favView) renderFavs();
@@ -921,6 +932,17 @@
     b.textContent = favView ? "← 返回歌单" : `♥ 我的收藏 ${n}`;
     b.title = favView ? "回到歌单 · Back to the setlist" : "我收藏的机位（所有站）· My favourites";
   }
+  function reorderFav(f, to) {
+    const visible = favs.filter(x => locate(x) !== false);
+    const from = visible.findIndex(x => x.s === f.s && x.v === f.v);
+    if (from < 0) return false;
+    const [moved] = visible.splice(from, 1);
+    visible.splice(Math.max(0, Math.min(to, visible.length)), 0, moved);
+    let i = 0;
+    favs = favs.map(x => locate(x) === false ? x : visible[i++]);
+    saveFavs();
+    return true;
+  }
   function renderFavs() {
     const ol = $("favs"); ol.replaceChildren();
     const city = id => (tour.shows.find(s => s.id === id) || {}).city || id;
@@ -933,6 +955,10 @@
                             const m = ol.querySelector(".tools .msg"); if (m) m.textContent = n ? `已加入 ${n} 个 · Added ${n}` : "这些你都已经收藏了"; };
       head.append(el("span", null, "分享给你的收藏（还没保存）"), add);
       ol.append(head);
+    }
+    if (!favPreview) {
+      const hint = el("li", "reorder-hint", "拖动每张卡片左侧的 ⠿ 图标来排序 · Drag the left grip to reorder");
+      ol.append(hint);
     }
     src.forEach((f, k) => {
       const at = locate(f);
@@ -948,7 +974,47 @@
       const rm = el("button", "rm", "×"); rm.type = "button"; rm.title = "取消收藏 · Remove"; rm.setAttribute("aria-label", "取消收藏 " + f.t);
       // stopPropagation: the list is redrawn, so the tapped × is no longer on the page and the page's tap-outside check would close the list
       rm.onclick = e => { e.stopPropagation(); favs.splice(k, 1); saveFavs(); renderFavs(); paintFavBtn(); paintFav(); renderVersions(show.songs[songIdx], show.songs[songIdx].clips[clipIdx]); };
-      if (favPreview) li.append(b); else li.append(b, rm);
+      if (favPreview) li.append(b); else {
+        li.dataset.favKey = `${f.s}|${f.v}`;
+        const drag = el("button", "drag", "⠿"); drag.type = "button";
+        drag.title = "按住拖动排序 · Drag to reorder; use ↑/↓ keys";
+        drag.setAttribute("aria-label", `Reorder ${f.t}; drag or use arrow keys`);
+        drag.onkeydown = e => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          const visible = favs.filter(x => locate(x) !== false);
+          const i = visible.findIndex(x => x.s === f.s && x.v === f.v), to = i + (e.key === "ArrowUp" ? -1 : 1);
+          if (i < 0 || to < 0 || to >= visible.length || !reorderFav(f, to)) return;
+          renderFavs();
+          ol.querySelector(`[data-fav-key="${CSS.escape(`${f.s}|${f.v}`)}"] .drag`)?.focus();
+        };
+        const finishDrag = e => {
+          if (!favDrag || favDrag.pointerId !== e.pointerId) return;
+          favDrag.row.classList.remove("dragging"); favDrag = null;
+          saveFavs(); renderFavs(); paintFavBtn();
+        };
+        drag.onpointerdown = e => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          const row = drag.closest(".fcard"); favDrag = { pointerId: e.pointerId, row }; row.classList.add("dragging");
+          try { drag.setPointerCapture(e.pointerId); } catch (_) {}
+        };
+        drag.onpointermove = e => {
+          if (!favDrag || favDrag.pointerId !== e.pointerId) return;
+          const row = favDrag.row, hit = document.elementFromPoint(e.clientX, e.clientY)?.closest(".favs li.fcard");
+          if (!hit || hit === row) return;
+          const target = favs.find(x => `${x.s}|${x.v}` === hit.dataset.favKey);
+          if (!target) return;
+          const visible = favs.filter(x => locate(x) !== false);
+          const from = visible.findIndex(x => x.s === f.s && x.v === f.v), targetAt = visible.findIndex(x => x.s === target.s && x.v === target.v);
+          let to = targetAt + (e.clientY >= hit.getBoundingClientRect().top + hit.offsetHeight / 2 ? 1 : 0);
+          if (from < to) to--;
+          if (from < 0 || to === from || !reorderFav(f, to)) return;
+          ol.insertBefore(row, e.clientY < hit.getBoundingClientRect().top + hit.offsetHeight / 2 ? hit : hit.nextSibling);
+        };
+        drag.onpointerup = finishDrag; drag.onpointercancel = finishDrag;
+        li.append(drag, b, rm);
+      }
       ol.append(li);
     });
     if (!ol.children.length) ol.append(el("li", "note", "还没有收藏。播放时点视频下面的「♡ 收藏」，就会出现在这里。"));
@@ -1049,9 +1115,9 @@
     const c = (at.sh === show ? song.clips : siteOrder(song.clips.filter(k => !k.hidden)))[at.j];
     return { s: x.s, t: song.title, v: x.v, who: c.cr || c.by || "", note: c.note || "", at: Date.now() };
   }
-  function addFavs(list) {                               // adds the new ones in front, keeps everything already saved
+  function addFavs(list) {                               // appends new ones, keeping oldest favorites first
     const fresh = list.filter((f, k) => !favs.some(x => x.s === f.s && x.v === f.v) && list.findIndex(y => y.s === f.s && y.v === f.v) === k);
-    favs = [...fresh, ...favs];
+    favs = [...favs, ...fresh];
     saveFavs();
     const song = show.songs[songIdx];
     paintFav(); if (song) renderVersions(song, song.clips[clipIdx]); paintFavBtn();
