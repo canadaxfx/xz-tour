@@ -173,6 +173,9 @@
   .now .title { font-size: 16px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 600px) { .now .title { font-size: 14px; } .now .num { font-size: 12px; } }   /* 2026-11-13: smaller (was 20 / 14 px everywhere) */
   .now .tag { color: var(--dim); font-size: 13px; flex: none; }
+  .now .fav-back { flex: none; font: inherit; font-size: 11.5px; color: var(--text); cursor: pointer; white-space: nowrap; background: rgba(216, 16, 42, .16); border: 1px solid rgba(216, 16, 42, .55); border-radius: 999px; padding: 3px 8px; }
+  .now .fav-back:hover { border-color: var(--red); }
+  .now .fav-back[hidden] { display: none; }
 
   .stage {
     position: relative; width: 100%; aspect-ratio: 16 / 9;
@@ -538,7 +541,7 @@
 
   <div class="grid">
     <section class="player" aria-live="polite">
-      <div class="now" id="now"><span class="num" id="num"></span><span class="title" id="title"></span><span class="tag" id="tag"></span><span class="caret" aria-hidden="true">选歌 ▾</span><button class="settoggle" id="setToggle" type="button" title="收起歌单，让播放器变宽 · Hide the setlist for a wider player">收起歌单 ⟩</button></div>
+      <div class="now" id="now"><span class="num" id="num"></span><span class="title" id="title"></span><span class="tag" id="tag"></span><button class="fav-back" id="favBack" type="button" title="返回播放器 · Back to player" hidden>返回播放器</button><span class="caret" aria-hidden="true">选歌 ▾</span><button class="settoggle" id="setToggle" type="button" title="收起歌单，让播放器变宽 · Hide the setlist for a wider player">收起歌单 ⟩</button></div>
       <div class="stage" id="stage"></div>
       <div class="clips" id="clips" role="group" aria-label="机位 Clips"></div>
       <p class="credit" id="credit"></p>
@@ -933,6 +936,7 @@
     b.setAttribute("aria-pressed", favView);
     b.textContent = favView ? "← 返回歌单" : `♥ 我的收藏 ${n}`;
     b.title = favView ? "回到歌单 · Back to the setlist" : "我收藏的机位（所有站）· My favourites";
+    $("favBack").hidden = !favView;
   }
   function reorderFav(f, to) {
     const visible = favs.filter(x => locate(x) !== false);
@@ -946,6 +950,7 @@
     return true;
   }
   async function sortFavsBySetlist() {
+    const keepFavView = favView, keepListOpen = narrow.matches && listEl().classList.contains("open");
     await ensureAllShows();
     const stops = tour.shows.filter(s => s.file).map(meta => ({ meta, data: meta.id === show.id ? show : allShows[meta.id] })).filter(x => x.data);
     if (!stops.length) return;
@@ -985,8 +990,11 @@
       return (a.at?.i ?? Number.MAX_SAFE_INTEGER) - (b.at?.i ?? Number.MAX_SAFE_INTEGER) || a.i - b.i;
     }).map(x => x.f);
     saveFavs();
-    if (favView) renderFavs();
+    if (keepFavView) {
+      favView = true; $("songs").hidden = true; $("favs").hidden = false; renderFavs();
+    }
     paintFavBtn();
+    if (keepListOpen) requestAnimationFrame(openList);
   }
   function renderFavs() {
     const ol = $("favs"); ol.replaceChildren();
@@ -1004,9 +1012,9 @@
     if (!favPreview) {
       const hint = el("li", "reorder-hint");
       hint.append(el("span", null, "拖动每张卡片左侧的 ⠿ 图标来排序 · Drag the left grip to reorder"));
-      const sort = el("button", "pill", "Sort by setlist"); sort.type = "button";
+      const sort = el("button", "pill", "按曲序排序"); sort.type = "button";
       sort.title = "按原曲序排序，再按场次排序；独有项目放在下一首共同曲目前 · Sort by setlist, then stop";
-      sort.onclick = sortFavsBySetlist;
+      sort.onclick = e => { e.preventDefault(); e.stopPropagation(); void sortFavsBySetlist(); };
       hint.append(sort); ol.append(hint);
     }
     src.forEach((f, k) => {
@@ -1109,6 +1117,7 @@
     if (!on) favPreview = null;
     $("songs").hidden = on; $("favs").hidden = !on;
     if (on) renderFavs();
+    syncNarrow();
     paintFavBtn();
   }
   $("favBtn").onclick = e => { e.stopPropagation(); setFavView(!favView); };
@@ -1546,7 +1555,11 @@
   }
   function syncNarrow() {
     const now = $("now");
-    if (narrow.matches) { now.setAttribute("role", "button"); now.tabIndex = 0; now.setAttribute("aria-expanded", "false"); }
+    if (narrow.matches) {
+      if (favView) { now.removeAttribute("role"); now.removeAttribute("tabindex"); }
+      else { now.setAttribute("role", "button"); now.tabIndex = 0; }
+      now.setAttribute("aria-expanded", String(listEl().classList.contains("open")));
+    }
     else { closeList(); now.removeAttribute("role"); now.removeAttribute("tabindex"); now.removeAttribute("aria-expanded"); }
   }
   narrow.addEventListener("change", syncNarrow);
@@ -1555,7 +1568,13 @@
     if (!narrow.matches) return;
     listEl().classList.contains("open") ? closeList() : openList();
   });
+  $("favBack").onclick = e => {
+    e.preventDefault(); e.stopPropagation();
+    setFavView(false); closeList();
+    document.querySelector(".player").scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   $("now").addEventListener("keydown", e => {
+    if (e.target.closest("button")) return;
     if (narrow.matches && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); $("now").click(); }
   });
   document.addEventListener("click", e => { if (!e.target.closest(".setlist, #now")) closeList(); if (!e.target.closest("#clips")) closeVersions(); });
