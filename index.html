@@ -418,6 +418,7 @@
   /* Phones (one column): the setlist becomes a dropdown opened from the song line above the player.
      Same list as the desktop sidebar; fixed under the song line, positioned by openList(). */
   .now .caret { display: none; }
+  .now .caret[hidden] { display: none; }
   @media (max-width: 919px) {
     .now { cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; -webkit-tap-highlight-color: transparent; }
     .now .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -939,6 +940,7 @@
     b.textContent = favView ? "← 返回歌单" : `♥ 我的收藏 ${n}`;
     b.title = favView ? "回到歌单 · Back to the setlist" : "我收藏的机位（所有站）· My favourites";
     $("favBack").hidden = !favView;
+    $("now").querySelector(".caret").hidden = favView;
   }
   function reorderFav(f, to) {
     const visible = favs.filter(x => locate(x) !== false);
